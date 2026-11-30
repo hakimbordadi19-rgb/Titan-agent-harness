@@ -1,0 +1,9 @@
+[project]
+name = "titan-agent-harness"
+version = "0.1.0"
+description = "Independent agent harness for the PLE benchmark"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
