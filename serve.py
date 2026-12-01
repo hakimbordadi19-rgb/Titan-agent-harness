@@ -1,0 +1,7 @@
+"""PLE agent harness entrypoint."""
+
+import harness
+import taskbridge
+
+if __name__ == "__main__":
+    taskbridge.run(harness.solve)
