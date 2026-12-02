@@ -272,3 +272,68 @@ def test_run_process_real_websocket_integration():
             await asyncio.gather(server, return_exceptions=True)
 
     asyncio.run(check())
+
+
+def test_run_process_stops_before_real_deadline():
+    import json
+    import socket
+    import sys
+    import websockets
+
+    async def check():
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+
+        async def handler(session):
+            result = await taskbridge.run_process(
+                [
+                    sys.executable,
+                    "-c",
+                    "import time; time.sleep(11)",
+                ],
+                session,
+                stop_before_sec=1,
+            )
+            return f"exit={result.code}; stopped={result.stopped}"
+
+        server = asyncio.create_task(
+            taskbridge.serve_forever(handler, port)
+        )
+
+        try:
+            await asyncio.sleep(0.2)
+            async with websockets.connect(
+                f"ws://127.0.0.1:{port}"
+            ) as ws:
+                await ws.send(json.dumps({
+                    "type": "task",
+                    "instruction": "Test real process deadline",
+                    "workdir": "/tmp",
+                    "limits": {"agent_timeout_sec": 5},
+                    "mcp_servers": [],
+                }))
+
+                messages = []
+                while True:
+                    message = json.loads(
+                        await asyncio.wait_for(ws.recv(), 10)
+                    )
+                    messages.append(message)
+                    if message.get("type") == "done":
+                        break
+
+                assert any(
+                    m.get("type") == "log"
+                    and "stopped" in m.get("text", "")
+                    for m in messages
+                )
+
+                assert messages[-1]["final_message"] == (
+                    "exit=-1; stopped=True"
+                )
+        finally:
+            server.cancel()
+            await asyncio.gather(server, return_exceptions=True)
+
+    asyncio.run(check())
