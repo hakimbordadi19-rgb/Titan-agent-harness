@@ -75,3 +75,134 @@ def test_websocket_task_roundtrip():
             await asyncio.gather(server, return_exceptions=True)
 
     asyncio.run(check())
+
+
+def test_relay_read_write_roundtrip():
+    import http.client
+
+    class FakeSession:
+        def __init__(self):
+            self.files = {}
+
+        async def write_file(self, path, data, append=False):
+            old = self.files.get(path, b"") if append else b""
+            self.files[path] = old + data
+            return len(self.files[path])
+
+        async def read_result(self, path):
+            data = self.files[path]
+            return {
+                "ok": True,
+                "content_b64": taskbridge.base64.b64encode(data).decode(),
+                "size": len(data),
+            }
+
+    async def check():
+        session = FakeSession()
+
+        async with taskbridge.Relay(session) as relay:
+            parts = taskbridge.urllib.parse.urlsplit(relay.url)
+
+            def post(route, payload):
+                connection = http.client.HTTPConnection(
+                    parts.hostname, parts.port, timeout=3
+                )
+                try:
+                    connection.request(
+                        "POST",
+                        f"{parts.path}/{route}",
+                        body=taskbridge.json.dumps(payload),
+                        headers={"Content-Type": "application/json"},
+                    )
+                    response = connection.getresponse()
+                    result = taskbridge.json.loads(response.read())
+                    assert response.status == 200
+                    return result
+                finally:
+                    connection.close()
+
+            content = b"TITAN RELAY TEST"
+            encoded = taskbridge.base64.b64encode(content).decode()
+
+            written = await asyncio.to_thread(
+                post,
+                "write_file",
+                {"path": "/test.txt", "content_b64": encoded},
+            )
+            assert written == {"ok": True, "size": len(content)}
+
+            extra = b" APPEND OK"
+            appended = await asyncio.to_thread(
+                post,
+                "write_file",
+                {
+                    "path": "/test.txt",
+                    "content_b64": taskbridge.base64.b64encode(extra).decode(),
+                    "append": True,
+                },
+            )
+            assert appended == {"ok": True, "size": len(content + extra)}
+
+            read = await asyncio.to_thread(
+                post, "read_file", {"path": "/test.txt"}
+            )
+            assert taskbridge.base64.b64decode(
+                read["content_b64"]
+            ) == content + extra
+
+    asyncio.run(check())
+
+
+def test_websocket_rejects_invalid_task():
+    import json
+    import socket
+    import websockets
+
+    async def check():
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+
+        async def fake_handler(session):
+            return "SHOULD NOT RUN"
+
+        server = asyncio.create_task(
+            taskbridge.serve_forever(fake_handler, port)
+        )
+
+        try:
+            await asyncio.sleep(0.2)
+            async with websockets.connect(
+                f"ws://127.0.0.1:{port}"
+            ) as ws:
+                await ws.send(json.dumps({
+                    "type": "invalid",
+                    "instruction": "Test",
+                }))
+                response = json.loads(
+                    await asyncio.wait_for(ws.recv(), 5)
+                )
+
+                assert response["type"] == "error"
+                assert "expected a task message first" in response["message"]
+        finally:
+            server.cancel()
+            await asyncio.gather(server, return_exceptions=True)
+
+    asyncio.run(check())
+
+
+def test_time_share_without_deadline():
+    assert taskbridge.time_share(None, 90) is None
+
+
+def test_time_share_keeps_full_reserve():
+    assert taskbridge.time_share(600, 90) == 510
+
+
+def test_time_share_shrinks_reserve_for_short_tasks():
+    assert taskbridge.time_share(40, 90) == 30
+
+
+def test_time_share_with_zero_time():
+    assert taskbridge.time_share(0, 90) == 0
