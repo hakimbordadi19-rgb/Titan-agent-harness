@@ -337,3 +337,94 @@ def test_run_process_stops_before_real_deadline():
             await asyncio.gather(server, return_exceptions=True)
 
     asyncio.run(check())
+
+
+def test_run_process_kills_child_ignoring_sigterm():
+    import json
+    import socket
+    import sys
+    from pathlib import Path
+    import websockets
+
+    async def check():
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+
+        async def handler(session):
+            code = (
+                "import subprocess,sys,time; "
+                "child=subprocess.Popen([sys.executable,'-c',"
+                "'import signal,time; "
+                "signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+                "time.sleep(30)']); "
+                "print(f'TITAN_CHILD_PID={child.pid}',"
+                "file=sys.stderr,flush=True); "
+                "time.sleep(30)"
+            )
+            result = await taskbridge.run_process(
+                [sys.executable, "-c", code],
+                session,
+                stop_before_sec=0.5,
+            )
+            return f"exit={result.code}; stopped={result.stopped}"
+
+        server = asyncio.create_task(
+            taskbridge.serve_forever(handler, port)
+        )
+
+        try:
+            await asyncio.sleep(0.2)
+            async with websockets.connect(
+                f"ws://127.0.0.1:{port}"
+            ) as ws:
+                await ws.send(json.dumps({
+                    "type": "task",
+                    "instruction": "Test child process termination",
+                    "workdir": "/tmp",
+                    "limits": {"agent_timeout_sec": 2},
+                    "mcp_servers": [],
+                }))
+
+                messages = []
+                while True:
+                    message = json.loads(
+                        await asyncio.wait_for(ws.recv(), 15)
+                    )
+                    messages.append(message)
+                    if message.get("type") == "done":
+                        break
+
+                child_logs = [
+                    m.get("text", "")
+                    for m in messages
+                    if "TITAN_CHILD_PID=" in m.get("text", "")
+                ]
+                assert child_logs, "Child PID was not reported"
+
+                pid = int(
+                    child_logs[0].split("TITAN_CHILD_PID=", 1)[1]
+                )
+                stat_path = Path(f"/proc/{pid}/stat")
+
+                for _ in range(40):
+                    try:
+                        state = stat_path.read_text().split()[2]
+                        if state == "Z":
+                            break
+                    except FileNotFoundError:
+                        state = None
+                        break
+                    await asyncio.sleep(0.05)
+
+                assert state in (None, "Z"), (
+                    f"Child process {pid} is still running: {state}"
+                )
+                assert messages[-1]["final_message"] == (
+                    "exit=-1; stopped=True"
+                )
+        finally:
+            server.cancel()
+            await asyncio.gather(server, return_exceptions=True)
+
+    asyncio.run(check())
