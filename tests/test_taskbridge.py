@@ -206,3 +206,69 @@ def test_time_share_shrinks_reserve_for_short_tasks():
 
 def test_time_share_with_zero_time():
     assert taskbridge.time_share(0, 90) == 0
+
+
+
+def test_run_process_real_websocket_integration():
+    import json
+    import socket
+    import sys
+    import websockets
+
+    async def check():
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+
+        async def handler(session):
+            result = await taskbridge.run_process(
+                [
+                    sys.executable,
+                    "-c",
+                    "import sys; print('TITAN_REAL_PROCESS', file=sys.stderr)",
+                ],
+                session,
+            )
+            return f"exit={result.code}; stopped={result.stopped}"
+
+        server = asyncio.create_task(
+            taskbridge.serve_forever(handler, port)
+        )
+
+        try:
+            await asyncio.sleep(0.2)
+
+            async with websockets.connect(
+                f"ws://127.0.0.1:{port}"
+            ) as ws:
+                await ws.send(json.dumps({
+                    "type": "task",
+                    "instruction": "Run a real process",
+                    "workdir": "/tmp",
+                    "limits": {},
+                    "mcp_servers": [],
+                }))
+
+                messages = []
+                while True:
+                    message = json.loads(
+                        await asyncio.wait_for(ws.recv(), 10)
+                    )
+                    messages.append(message)
+                    if message.get("type") == "done":
+                        break
+
+                assert any(
+                    m.get("type") == "log"
+                    and "TITAN_REAL_PROCESS" in m.get("text", "")
+                    for m in messages
+                )
+
+                done = messages[-1]
+                assert done["final_message"] == "exit=0; stopped=False"
+
+        finally:
+            server.cancel()
+            await asyncio.gather(server, return_exceptions=True)
+
+    asyncio.run(check())
