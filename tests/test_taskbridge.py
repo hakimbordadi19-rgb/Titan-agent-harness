@@ -458,3 +458,117 @@ def test_relay_rejects_invalid_token_over_http():
             assert body == b""
 
     asyncio.run(check())
+
+
+def test_relay_rejects_malformed_http_framing():
+    async def check():
+        async with taskbridge.Relay(None) as relay:
+            parts = taskbridge.urllib.parse.urlsplit(relay.url)
+            path = parts.path + "/read_file"
+
+            requests = [
+                (
+                    f"POST {path} HTTP/1.1\r\n"
+                    "Host: localhost\r\n"
+                    "Content-Length: 0\r\n"
+                    "Content-Length: 1\r\n\r\n"
+                ),
+                (
+                    f"POST {path} HTTP/1.1\r\n"
+                    "Host: localhost\r\n"
+                    "Content-Length: 0\r\n"
+                    "Transfer-Encoding: chunked\r\n\r\n"
+                ),
+                (
+                    f"POST {path} HTTP/1.1\r\n"
+                    "Host: localhost\r\n"
+                    "Content-Length: invalid\r\n\r\n"
+                ),
+                (
+                    f"POST {path} HTTP/1.1\r\n"
+                    "Host: localhost\r\n"
+                    "Transfer-Encoding: gzip\r\n\r\n"
+                ),
+                (
+                    f"POST {path} HTTP/1.1\r\n"
+                    "Host: localhost\r\n"
+                    " X-Folded: invalid\r\n\r\n"
+                ),
+            ]
+
+            for raw in requests:
+                reader, writer = await asyncio.open_connection(
+                    parts.hostname, parts.port
+                )
+                writer.write(raw.encode("ascii"))
+                await writer.drain()
+                response = await reader.read()
+                writer.close()
+                await writer.wait_closed()
+
+                assert response.startswith(b"HTTP/1.1 400 "), response
+
+    asyncio.run(check())
+
+
+def test_relay_chunked_and_expect_continue_over_tcp():
+    async def check():
+        async with taskbridge.Relay(None) as relay:
+            parts = taskbridge.urllib.parse.urlsplit(relay.url)
+            path = parts.path + "/unknown"
+
+            async def send(raw):
+                reader, writer = await asyncio.open_connection(
+                    parts.hostname, parts.port
+                )
+                writer.write(raw)
+                await writer.drain()
+                response = await reader.read()
+                writer.close()
+                await writer.wait_closed()
+                return response
+
+            valid_chunked = (
+                f"POST {path} HTTP/1.1\r\n"
+                "Host: localhost\r\n"
+                "Transfer-Encoding: chunked\r\n\r\n"
+                "4\r\nWiki\r\n5\r\npedia\r\n0\r\n\r\n"
+            ).encode("ascii")
+
+            response = await send(valid_chunked)
+            assert response.startswith(b"HTTP/1.1 404 "), response
+
+            malformed_chunked = (
+                f"POST {path} HTTP/1.1\r\n"
+                "Host: localhost\r\n"
+                "Transfer-Encoding: chunked\r\n\r\n"
+                "Z\r\n"
+            ).encode("ascii")
+
+            response = await send(malformed_chunked)
+            assert response.startswith(b"HTTP/1.1 400 "), response
+
+            reader, writer = await asyncio.open_connection(
+                parts.hostname, parts.port
+            )
+            headers = (
+                f"POST {path} HTTP/1.1\r\n"
+                "Host: localhost\r\n"
+                "Content-Length: 4\r\n"
+                "Expect: 100-continue\r\n\r\n"
+            ).encode("ascii")
+            writer.write(headers)
+            await writer.drain()
+
+            interim = await reader.readuntil(b"\r\n\r\n")
+            assert interim.startswith(b"HTTP/1.1 100 "), interim
+
+            writer.write(b"test")
+            await writer.drain()
+            final = await reader.read()
+            assert final.startswith(b"HTTP/1.1 404 "), final
+
+            writer.close()
+            await writer.wait_closed()
+
+    asyncio.run(check())
