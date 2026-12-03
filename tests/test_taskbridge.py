@@ -428,3 +428,33 @@ def test_run_process_kills_child_ignoring_sigterm():
             await asyncio.gather(server, return_exceptions=True)
 
     asyncio.run(check())
+
+
+def test_relay_rejects_invalid_token_over_http():
+    import http.client
+
+    async def check():
+        async with taskbridge.Relay(None) as relay:
+            parts = taskbridge.urllib.parse.urlsplit(relay.url)
+
+            def request():
+                connection = http.client.HTTPConnection(
+                    parts.hostname, parts.port, timeout=3
+                )
+                try:
+                    connection.request(
+                        "POST",
+                        "/00000000000000000000000000000000/read_file",
+                        body='{"path":"/test.txt"}',
+                        headers={"Content-Type": "application/json"},
+                    )
+                    response = connection.getresponse()
+                    return response.status, response.read()
+                finally:
+                    connection.close()
+
+            status, body = await asyncio.to_thread(request)
+            assert status == 404
+            assert body == b""
+
+    asyncio.run(check())
