@@ -572,3 +572,146 @@ def test_relay_chunked_and_expect_continue_over_tcp():
             await writer.wait_closed()
 
     asyncio.run(check())
+
+
+def test_relay_unknown_mcp_server_returns_404():
+    import http.client
+
+    async def check():
+        task = {
+            "instruction": "test",
+            "mcp_servers": [],
+        }
+        session = taskbridge.Session(None, task)
+
+        async with taskbridge.Relay(session) as relay:
+            parts = taskbridge.urllib.parse.urlsplit(relay.url)
+            conn = http.client.HTTPConnection(
+                parts.hostname, parts.port, timeout=3
+            )
+            try:
+                conn.request("POST", parts.path + "/mcp/missing/")
+                def receive():
+                    response = conn.getresponse()
+                    return response.status, response.read()
+
+                status, body = await asyncio.to_thread(receive)
+                assert status == 404
+                assert body == b"no such MCP server"
+            finally:
+                conn.close()
+
+    asyncio.run(check())
+
+
+def test_relay_mcp_websocket_roundtrip():
+    import base64
+    import http.client
+    import json
+    import socket
+    import websockets
+
+    async def check():
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+
+        async def fake_handler(session):
+            async with taskbridge.Relay(session) as relay:
+                parts = taskbridge.urllib.parse.urlsplit(
+                    relay.mcp_url("demo")
+                )
+                conn = http.client.HTTPConnection(
+                    parts.hostname, parts.port, timeout=5
+                )
+                try:
+                    def post():
+                        conn.request(
+                            "POST",
+                            parts.path + "tools/call?x=1",
+                            body=b'{"jsonrpc":"2.0"}',
+                            headers={
+                                "Content-Type": "application/json",
+                                "Authorization": "Bearer test",
+                            },
+                        )
+                        response = conn.getresponse()
+                        return (
+                            response.status,
+                            dict(response.getheaders()),
+                            response.read(),
+                        )
+
+                    status, headers, body = await asyncio.to_thread(post)
+                    return json.dumps({
+                        "status": status,
+                        "headers": headers,
+                        "body": body.decode(),
+                    })
+                finally:
+                    conn.close()
+
+        server = asyncio.create_task(
+            taskbridge.serve_forever(fake_handler, port)
+        )
+
+        try:
+            await asyncio.sleep(0.2)
+
+            async with websockets.connect(
+                f"ws://127.0.0.1:{port}"
+            ) as ws:
+                await ws.send(json.dumps({
+                    "type": "task",
+                    "instruction": "Test MCP relay",
+                    "workdir": "/tmp",
+                    "limits": {},
+                    "mcp_servers": [{
+                        "name": "demo",
+                        "url": "https://mcp.example.test/base",
+                    }],
+                }))
+
+                request = json.loads(
+                    await asyncio.wait_for(ws.recv(), 5)
+                )
+
+                assert request["type"] == "http"
+                assert request["method"] == "POST"
+                assert request["url"] == (
+                    "https://mcp.example.test/base/tools/call?x=1"
+                )
+                assert request["headers"]["Authorization"] == "Bearer test"
+
+                await ws.send(json.dumps({
+                    "type": "result",
+                    "id": request["id"],
+                    "ok": True,
+                    "status": 201,
+                    "headers": {
+                        "Content-Type": "application/json",
+                        "Mcp-Session-Id": "session-123",
+                        "X-Secret": "must-not-leak",
+                    },
+                    "body_b64": base64.b64encode(
+                        b'{"result":"MCP OK"}'
+                    ).decode(),
+                }))
+
+                response = json.loads(
+                    await asyncio.wait_for(ws.recv(), 5)
+                )
+
+                assert response["type"] == "done"
+                result = json.loads(response["final_message"])
+                assert result["status"] == 201
+                assert result["body"] == '{"result":"MCP OK"}'
+                assert result["headers"]["Content-Type"] == "application/json"
+                assert result["headers"]["Mcp-Session-Id"] == "session-123"
+                assert "X-Secret" not in result["headers"]
+
+        finally:
+            server.cancel()
+            await asyncio.gather(server, return_exceptions=True)
+
+    asyncio.run(check())
