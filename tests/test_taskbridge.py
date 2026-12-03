@@ -715,3 +715,84 @@ def test_relay_mcp_websocket_roundtrip():
             await asyncio.gather(server, return_exceptions=True)
 
     asyncio.run(check())
+
+
+def test_relay_mcp_evaluator_error_returns_400():
+    import base64
+    import http.client
+    import json
+    import socket
+    import websockets
+
+    async def check():
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+
+        async def fake_handler(session):
+            async with taskbridge.Relay(session) as relay:
+                parts = taskbridge.urllib.parse.urlsplit(
+                    relay.mcp_url("demo")
+                )
+                conn = http.client.HTTPConnection(
+                    parts.hostname, parts.port, timeout=5
+                )
+                try:
+                    def post():
+                        conn.request(
+                            "POST",
+                            parts.path + "tools/call",
+                            body=b'{"jsonrpc":"2.0"}',
+                        )
+                        response = conn.getresponse()
+                        return response.status, response.read()
+
+                    status, body = await asyncio.to_thread(post)
+                    return f"{status}: {body.decode()}"
+                finally:
+                    conn.close()
+
+        server = asyncio.create_task(
+            taskbridge.serve_forever(fake_handler, port)
+        )
+
+        try:
+            await asyncio.sleep(0.2)
+            async with websockets.connect(
+                f"ws://127.0.0.1:{port}"
+            ) as ws:
+                await ws.send(json.dumps({
+                    "type": "task",
+                    "instruction": "Test MCP evaluator error",
+                    "workdir": "/tmp",
+                    "limits": {},
+                    "mcp_servers": [{
+                        "name": "demo",
+                        "url": "https://mcp.example.test/base",
+                    }],
+                }))
+
+                request = json.loads(
+                    await asyncio.wait_for(ws.recv(), 5)
+                )
+                assert request["type"] == "http"
+
+                await ws.send(json.dumps({
+                    "type": "result",
+                    "id": request["id"],
+                    "ok": False,
+                    "error": "MCP server unavailable",
+                }))
+
+                response = json.loads(
+                    await asyncio.wait_for(ws.recv(), 5)
+                )
+                assert response["type"] == "done"
+                assert response["final_message"] == (
+                    '400: {"error": "MCP server unavailable"}'
+                )
+        finally:
+            server.cancel()
+            await asyncio.gather(server, return_exceptions=True)
+
+    asyncio.run(check())
