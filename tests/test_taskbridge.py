@@ -1032,3 +1032,110 @@ def test_relay_engineering_verify_over_http():
             assert "error" in malformed
 
     asyncio.run(check())
+
+
+def test_session_exec_protocol():
+    import json
+
+    class FakeWS:
+        def __init__(self):
+            self.queue = asyncio.Queue()
+            self.sent = []
+
+        async def send(self, frame):
+            msg = json.loads(frame)
+            self.sent.append(msg)
+            await self.queue.put(json.dumps({
+                "type": "result",
+                "id": msg["id"],
+                "ok": True,
+                "exit_code": 0,
+                "output": "EXEC OK",
+                "truncated": False,
+                "timed_out": False,
+            }))
+
+        async def __aiter__(self):
+            while True:
+                yield await self.queue.get()
+
+    async def check():
+        ws = FakeWS()
+        session = taskbridge.Session(ws, {
+            "instruction": "Test exec",
+            "workdir": "/tmp",
+            "limits": {},
+        })
+
+        reader = asyncio.create_task(session._read())
+        try:
+            result = await session.exec("echo TEST", 15)
+
+            assert ws.sent[0]["type"] == "exec"
+            assert ws.sent[0]["command"] == "echo TEST"
+            assert ws.sent[0]["timeout_sec"] == 15
+            assert result["exit_code"] == 0
+            assert result["output"] == "EXEC OK"
+            assert result["timed_out"] is False
+        finally:
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+
+    asyncio.run(check())
+
+
+def test_session_exec_error_and_timeout():
+    import json
+
+    class FakeWS:
+        def __init__(self, response):
+            self.queue = asyncio.Queue()
+            self.response = response
+
+        async def send(self, frame):
+            msg = json.loads(frame)
+            result = {"type": "result", "id": msg["id"]}
+            result.update(self.response)
+            await self.queue.put(json.dumps(result))
+
+        async def __aiter__(self):
+            while True:
+                yield await self.queue.get()
+
+    async def run_case(response, expect_error=False):
+        ws = FakeWS(response)
+        session = taskbridge.Session(ws, {
+            "instruction": "Test exec errors",
+            "workdir": "/tmp",
+            "limits": {},
+        })
+        reader = asyncio.create_task(session._read())
+        try:
+            if expect_error:
+                try:
+                    await session.exec("false", 5)
+                except taskbridge.TaskError:
+                    return
+                raise AssertionError("Expected TaskError")
+            result = await session.exec("sleep 10", 1)
+            assert result["timed_out"] is True
+            assert result["exit_code"] == 124
+        finally:
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+
+    async def check():
+        await run_case({
+            "ok": False,
+            "error": "command failed",
+        }, expect_error=True)
+
+        await run_case({
+            "ok": True,
+            "exit_code": 124,
+            "output": "timeout",
+            "truncated": False,
+            "timed_out": True,
+        })
+
+    asyncio.run(check())
