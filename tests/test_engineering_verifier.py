@@ -85,3 +85,18 @@ def test_decimal_addition_preserves_decimal_precision():
 def test_convert_units_rejects_non_string_units():
     with pytest.raises(ValueError, match="Units must be strings"):
         convert_units(1, [], "m")
+
+
+def test_calculation_rejects_boolean_input():
+    with pytest.raises(ValueError, match="Boolean values"):
+        check_calculation("add", True, 2)
+
+
+def test_calculation_rejects_infinity():
+    with pytest.raises(ValueError, match="finite"):
+        check_calculation("add", float("inf"), 2)
+
+
+def test_unit_conversion_rejects_overflow():
+    with pytest.raises(ValueError, match="numeric range"):
+        convert_units(1e308, "km", "mm")

@@ -963,7 +963,7 @@ def test_relay_engineering_verify_over_http():
         async with taskbridge.Relay(FakeSession()) as relay:
             parts = taskbridge.urllib.parse.urlsplit(relay.url)
 
-            def post(payload):
+            def post(payload, expected_status=200, raw=False):
                 connection = http.client.HTTPConnection(
                     parts.hostname, parts.port, timeout=3
                 )
@@ -971,12 +971,15 @@ def test_relay_engineering_verify_over_http():
                     connection.request(
                         "POST",
                         f"{parts.path}/engineering_verify",
-                        body=taskbridge.json.dumps(payload),
+                        body=(
+                            payload if raw
+                            else taskbridge.json.dumps(payload)
+                        ),
                         headers={"Content-Type": "application/json"},
                     )
                     response = connection.getresponse()
                     result = taskbridge.json.loads(response.read())
-                    assert response.status == 200
+                    assert response.status == expected_status
                     return result
                 finally:
                     connection.close()
@@ -996,10 +999,36 @@ def test_relay_engineering_verify_over_http():
             )
             assert converted == {"ok": True, "result": 1000.0}
 
+            compared = await asyncio.to_thread(
+                post, {
+                    "operation": "compare",
+                    "actual": 100.01,
+                    "expected": 100,
+                    "tolerance": 0.001,
+                }
+            )
+            assert compared == {"ok": True, "result": True}
+
             invalid = await asyncio.to_thread(
                 post, {"operation": "unknown"}
             )
             assert invalid["ok"] is False
             assert "Unsupported" in invalid["error"]
+
+            division = await asyncio.to_thread(
+                post, {"operation": "divide", "a": 10, "b": 0}
+            )
+            assert division["ok"] is False
+            assert "division by zero" in division["error"]
+
+            missing = await asyncio.to_thread(
+                post, {"operation": "add", "a": 10}
+            )
+            assert missing["ok"] is False
+
+            malformed = await asyncio.to_thread(
+                post, "__invalid_json__", 400, True
+            )
+            assert "error" in malformed
 
     asyncio.run(check())

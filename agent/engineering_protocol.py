@@ -26,6 +26,10 @@ Do not invent missing measurements, standards, material properties, or results.
    - Use available tools when they improve accuracy or reproducibility.
    - Keep intermediate results available for verification.
 
+   - Use the engineering_verify tool for supported arithmetic,
+     unit conversions, and numeric comparisons when applicable.
+   - Check the tool result, inputs, and units before using it.
+
 5. VERIFY
    - Check dimensions, units, signs, boundary conditions, and assumptions.
    - Recalculate critical results independently when practical.

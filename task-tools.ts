@@ -44,12 +44,13 @@ const IMAGES: Record<string, string> = {
 interface RelayResponse {
 	ok?: boolean;
 	error?: string;
+        result?: number | boolean;
 	truncated?: boolean;
 	size?: number;
 	content_b64?: string;
 	output?: string;
 	timed_out?: boolean;
-	exit_code: number;
+	exit_code?: number;
 }
 
 function relay(route: string, body: object): Promise<RelayResponse> {
@@ -221,6 +222,7 @@ export default function registerTaskTools(pi: ExtensionAPI) {
                     type: "text",
                     text: String(result.result),
                 }],
+                details: result.result,
             };
         },
     });
