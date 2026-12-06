@@ -24,6 +24,7 @@ import {
   createReadToolDefinition,
   createWriteToolDefinition,
 } from '@earendil-works/pi-coding-agent';
+import { Type } from "typebox";
 import {readFile} from 'node:fs/promises';
 import http from 'node:http';
 import {tmpdir} from 'node:os';
@@ -190,6 +191,39 @@ export default function registerTaskTools(pi: ExtensionAPI) {
 			},
 		}),
 	);
+
+    pi.registerTool({
+        name: "engineering_verify",
+        label: "Engineering Calculator",
+        description: "Perform verified arithmetic, unit conversion, and numeric comparison for engineering tasks.",
+        parameters: Type.Object({
+            operation: Type.Union([
+                Type.Literal("add"),
+                Type.Literal("subtract"),
+                Type.Literal("multiply"),
+                Type.Literal("divide"),
+                Type.Literal("convert"),
+                Type.Literal("compare"),
+            ]),
+            a: Type.Optional(Type.Number()),
+            b: Type.Optional(Type.Number()),
+            value: Type.Optional(Type.Number()),
+            from_unit: Type.Optional(Type.String()),
+            to_unit: Type.Optional(Type.String()),
+            actual: Type.Optional(Type.Number()),
+            expected: Type.Optional(Type.Number()),
+            tolerance: Type.Optional(Type.Number()),
+        }),
+        execute: async (_id, params) => {
+            const result = await relay("engineering_verify", params);
+            return {
+                content: [{
+                    type: "text",
+                    text: String(result.result),
+                }],
+            };
+        },
+    });
 
 	pi.on("before_agent_start", (event) => {
 		event.systemPromptOptions.cwd = WORKDIR;

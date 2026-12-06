@@ -866,3 +866,140 @@ def test_relay_mcp_cancel_releases_pending_request():
             await asyncio.gather(server, return_exceptions=True)
 
     asyncio.run(check())
+
+
+def test_run_process_stops_on_real_websocket_cancellation():
+    import json
+    import socket
+    import sys
+    from pathlib import Path
+    import websockets
+
+    async def check():
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+
+        async def handler(session):
+            code = (
+                "import os,time; "
+                "print(f'TITAN_CANCEL_PID={os.getpid()}', "
+                "file=__import__('sys').stderr, flush=True); "
+                "time.sleep(30)"
+            )
+            result = await taskbridge.run_process(
+                [sys.executable, "-c", code],
+                session,
+            )
+            return f"exit={result.code}; stopped={result.stopped}"
+
+        server = asyncio.create_task(
+            taskbridge.serve_forever(handler, port)
+        )
+
+        try:
+            await asyncio.sleep(0.2)
+
+            async with websockets.connect(
+                f"ws://127.0.0.1:{port}"
+            ) as ws:
+                await ws.send(json.dumps({
+                    "type": "task",
+                    "instruction": "Test process cancellation",
+                    "workdir": "/tmp",
+                    "limits": {},
+                    "mcp_servers": [],
+                }))
+
+                messages = []
+                pid = None
+
+                while pid is None:
+                    msg = json.loads(
+                        await asyncio.wait_for(ws.recv(), 10)
+                    )
+                    messages.append(msg)
+                    text = msg.get("text", "")
+                    if "TITAN_CANCEL_PID=" in text:
+                        pid = int(
+                            text.split("TITAN_CANCEL_PID=", 1)[1]
+                        )
+
+                await ws.send(json.dumps({"type": "cancel"}))
+
+                while True:
+                    msg = json.loads(
+                        await asyncio.wait_for(ws.recv(), 10)
+                    )
+                    messages.append(msg)
+                    if msg.get("type") == "done":
+                        break
+
+
+                stat_path = Path(f"/proc/{pid}/stat")
+                try:
+                    state = stat_path.read_text().split()[2]
+                except FileNotFoundError:
+                    state = None
+
+                assert state in (None, "Z"), (
+                    f"Process {pid} is still running: {state}"
+                )
+
+        finally:
+            server.cancel()
+            await asyncio.gather(server, return_exceptions=True)
+
+    asyncio.run(check())
+
+
+def test_relay_engineering_verify_over_http():
+    import http.client
+
+    class FakeSession:
+        pass
+
+    async def check():
+        async with taskbridge.Relay(FakeSession()) as relay:
+            parts = taskbridge.urllib.parse.urlsplit(relay.url)
+
+            def post(payload):
+                connection = http.client.HTTPConnection(
+                    parts.hostname, parts.port, timeout=3
+                )
+                try:
+                    connection.request(
+                        "POST",
+                        f"{parts.path}/engineering_verify",
+                        body=taskbridge.json.dumps(payload),
+                        headers={"Content-Type": "application/json"},
+                    )
+                    response = connection.getresponse()
+                    result = taskbridge.json.loads(response.read())
+                    assert response.status == 200
+                    return result
+                finally:
+                    connection.close()
+
+            added = await asyncio.to_thread(
+                post, {"operation": "add", "a": 19, "b": 23}
+            )
+            assert added == {"ok": True, "result": 42}
+
+            converted = await asyncio.to_thread(
+                post, {
+                    "operation": "convert",
+                    "value": 1,
+                    "from_unit": "km",
+                    "to_unit": "m",
+                }
+            )
+            assert converted == {"ok": True, "result": 1000.0}
+
+            invalid = await asyncio.to_thread(
+                post, {"operation": "unknown"}
+            )
+            assert invalid["ok"] is False
+            assert "Unsupported" in invalid["error"]
+
+    asyncio.run(check())

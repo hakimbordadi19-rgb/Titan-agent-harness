@@ -47,6 +47,12 @@ import signal
 import sys
 import time
 from typing import Any
+
+from agent.engineering_verifier import (
+    check_calculation,
+    convert_units,
+    compare_values,
+)
 import urllib.parse
 
 from websockets.asyncio.server import serve as _ws_serve
@@ -808,7 +814,7 @@ class Relay:
     route = path[len(prefix) :]
     if route.startswith("mcp/"):
       return await self._mcp(method, route[4:], query, headers, body)
-    if method != "POST" or route not in ("exec", "read_file", "write_file"):
+    if method != "POST" or route not in ("exec", "read_file", "write_file", "engineering_verify"):
       return 404, {}, b""
     try:
       fields = json.loads(body or b"{}")
@@ -824,7 +830,21 @@ class Relay:
     # they refuse gets a result with ok false here and never reaches the
     # evaluator as a malformed frame.
     try:
-      if route == "exec":
+      if route == "engineering_verify":
+        operation = fields.get("operation")
+        try:
+          if operation in ("add", "subtract", "multiply", "divide"):
+            value = check_calculation(operation, fields.get("a"), fields.get("b"))
+          elif operation == "convert":
+            value = convert_units(fields.get("value"), fields.get("from_unit"), fields.get("to_unit"))
+          elif operation == "compare":
+            value = compare_values(fields.get("actual"), fields.get("expected"), fields.get("tolerance", 1e-6))
+          else:
+            raise ValueError("Unsupported engineering operation")
+        except (ValueError, ZeroDivisionError) as exc:
+          raise TaskError(str(exc)) from None
+        result = {"ok": True, "result": value}
+      elif route == "exec":
         result = await self.session.exec(
             fields.get("command"), fields.get("timeout_sec", 120)
         )
