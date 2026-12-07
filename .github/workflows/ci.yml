@@ -41,4 +41,17 @@ jobs:
           python -m pip install pytest -r requirements.txt
 
       - name: Run Python tests
+        
         run: python -m pytest -q
+      - name: Check Docker
+        run: docker --version
+
+      - name: Build submission
+        run: |
+          git clone --depth 1 https://github.com/google-research/ple.git ../ple
+          PYTHONPATH=../ple python -m kit build .
+        
+      
+        
+
+        
