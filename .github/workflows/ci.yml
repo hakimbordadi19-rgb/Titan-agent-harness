@@ -1,7 +1,3 @@
-
-
-        
-
 name: TITAN CI
 
 on:
@@ -54,4 +50,4 @@ jobs:
         run: git clone --depth 1 https://github.com/google-research/ple.git ../ple
 
       - name: Build submission with official kit
-        run: uv run --project ../ple python -m kit build .
+        run: uv run --project ../ple --directory ../ple python -m kit build "$GITHUB_WORKSPACE"
