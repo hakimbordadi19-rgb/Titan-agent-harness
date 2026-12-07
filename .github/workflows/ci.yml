@@ -52,7 +52,7 @@ jobs:
           PYTHONPATH=../ple python -m kit build .
 
         
-            - name: Set up uv
+                  - name: Set up uv
         uses: astral-sh/setup-uv@v6
         
 
