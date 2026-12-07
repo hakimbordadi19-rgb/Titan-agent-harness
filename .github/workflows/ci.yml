@@ -50,8 +50,10 @@ jobs:
         run: |
           git clone --depth 1 https://github.com/google-research/ple.git ../ple
           PYTHONPATH=../ple python -m kit build .
+
         
-      
+            - name: Set up uv
+        uses: astral-sh/setup-uv@v6
         
 
         
