@@ -1,0 +1,46 @@
+name: PLE Evaluation Preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Check official PLE evaluation setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out harness
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Clone official PLE kit
+        run: git clone --depth 1 https://github.com/google-research/ple.git ../ple
+
+      - name: Check required evaluation files
+        run: |
+          test -f submission.yaml
+          test -f serve.py
+          test -f ../ple/eval/run.py
+          test -f ../ple/eval/dev_set.yaml
+          echo "Harness and official PLE evaluation files are present."
+
+      - name: Verify evaluation runner CLI
+        run: uv run --project ../ple --directory ../ple python eval/run.py --help
+
+      - name: Report evaluation requirements
+        run: |
+          echo "Preflight only: no tasks were downloaded or evaluated."
+          echo "A real dev-set run still requires Docker with sufficient resources,"
+          echo "Hugging Face dataset access, MODEL_PROXY_URL, and MODEL_PROXY_KEY."
+          echo "The same model proxy can provide the judge unless JUDGE_* is configured."
