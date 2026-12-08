@@ -1009,6 +1009,25 @@ def test_relay_engineering_verify_over_http():
             )
             assert compared == {"ok": True, "result": True}
 
+            engineering_cases = [
+                ({"operation": "rectangle_area", "length": 6, "width": 4}, 24.0),
+                ({"operation": "triangle_area", "base": 6, "height": 4}, 12.0),
+                ({"operation": "circle_area", "radius": 2}, 12.566370614359172),
+                ({"operation": "box_volume", "length": 2, "width": 3, "height": 4}, 24.0),
+                ({"operation": "cylinder_volume", "radius": 2, "height": 2}, 25.132741228718345),
+                ({"operation": "calculate_force", "mass": 4, "acceleration": 5}, 20.0),
+                ({"operation": "calculate_pressure", "force": 20, "area": 2}, 10.0),
+                ({"operation": "calculate_density", "mass": 10, "volume": 2}, 5.0),
+                ({"operation": "calculate_stress", "force": 20, "area": 2}, 10.0),
+                ({"operation": "kinetic_energy", "mass": 4, "velocity": 5}, 50.0),
+                ({"operation": "potential_energy", "mass": 2, "height": 10, "gravity": 9.80665}, 196.133),
+            ]
+            for payload, expected in engineering_cases:
+                response = await asyncio.to_thread(post, payload)
+                assert response["ok"] is True, response
+                assert abs(response["result"] - expected) < 1e-9, response
+
+
             invalid = await asyncio.to_thread(
                 post, {"operation": "unknown"}
             )

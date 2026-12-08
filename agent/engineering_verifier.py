@@ -76,6 +76,15 @@ _UNIT_GROUPS = {
         "min": Decimal("60"),
         "h": Decimal("3600"),
     },
+    "force": {
+        "N": Decimal("1"),
+        "kN": Decimal("1000"),
+    },
+    "pressure": {
+        "Pa": Decimal("1"),
+        "kPa": Decimal("1000"),
+        "MPa": Decimal("1000000"),
+    },
 }
 
 
@@ -122,3 +131,88 @@ def compare_values(
     scale = max(abs(actual_value), abs(expected_value))
 
     return difference <= max(allowed_error, allowed_error * scale)
+
+
+_PI = Decimal("3.141592653589793238462643383279502884")
+
+
+def _non_negative(value, name):
+    number = _decimal(value)
+    if number < 0:
+        raise ValueError(f"{name} must be non-negative")
+    return number
+
+
+def _positive(value, name):
+    number = _decimal(value)
+    if number <= 0:
+        raise ValueError(f"{name} must be positive")
+    return number
+
+
+def rectangle_area(length, width):
+    return _to_float(
+        _non_negative(length, "length") *
+        _non_negative(width, "width")
+    )
+
+
+def triangle_area(base, height):
+    return _to_float(
+        _non_negative(base, "base") *
+        _non_negative(height, "height") / Decimal("2")
+    )
+
+
+def circle_area(radius):
+    r = _non_negative(radius, "radius")
+    return _to_float(_PI * r * r)
+
+
+def box_volume(length, width, height):
+    return _to_float(
+        _non_negative(length, "length") *
+        _non_negative(width, "width") *
+        _non_negative(height, "height")
+    )
+
+
+def cylinder_volume(radius, height):
+    r = _non_negative(radius, "radius")
+    h = _non_negative(height, "height")
+    return _to_float(_PI * r * r * h)
+
+
+def calculate_force(mass, acceleration):
+    m = _non_negative(mass, "mass")
+    a = _decimal(acceleration)
+    return _to_float(m * a)
+
+
+def calculate_pressure(force, area):
+    f = _non_negative(force, "force")
+    a = _positive(area, "area")
+    return _to_float(f / a)
+
+
+def calculate_density(mass, volume):
+    m = _non_negative(mass, "mass")
+    v = _positive(volume, "volume")
+    return _to_float(m / v)
+
+
+def calculate_stress(force, area):
+    return calculate_pressure(force, area)
+
+
+def kinetic_energy(mass, velocity):
+    m = _non_negative(mass, "mass")
+    v = _decimal(velocity)
+    return _to_float(m * v * v / Decimal("2"))
+
+
+def potential_energy(mass, height, gravity=9.80665):
+    m = _non_negative(mass, "mass")
+    h = _decimal(height)
+    g = _non_negative(gravity, "gravity")
+    return _to_float(m * g * h)
