@@ -1,0 +1,43 @@
+
+name: Cloud Capacity Probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    environment:
+      name: Hf token
+    timeout-minutes: 5
+    steps:
+      - name: Verify Hugging Face token
+        shell: bash
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "HF_TOKEN_MISSING"
+            exit 1
+          fi
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $HF_TOKEN" \
+            https://huggingface.co/api/whoami-v2 >/dev/null
+          echo "HF_TOKEN_VALID"
+
+      - name: Inspect runner capacity
+        shell: bash
+        run: |
+          echo "=== CPU ==="
+          nproc
+          echo "=== MEMORY ==="
+          free -h
+          echo "=== DISK ==="
+          df -h /
+          echo "=== DOCKER ==="
+          docker --version
+          docker info --format 'Docker server: {{.ServerVersion}}'
+          echo "DOCKER_DAEMON=AVAILABLE"
