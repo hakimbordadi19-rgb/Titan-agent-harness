@@ -8,36 +8,25 @@ permissions:
   contents: read
 
 jobs:
-  probe:
+  capacity-probe:
     runs-on: ubuntu-latest
-    environment:
-      name: Hf token
-    timeout-minutes: 5
-    steps:
-      - name: Verify Hugging Face token
-        shell: bash
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          if [ -z "$HF_TOKEN" ]; then
-            echo "HF_TOKEN_MISSING"
-            exit 1
-          fi
-          curl --fail --silent --show-error \
-            -H "Authorization: Bearer $HF_TOKEN" \
-            https://huggingface.co/api/whoami-v2 >/dev/null
-          echo "HF_TOKEN_VALID"
+    timeout-minutes: 10
 
-      - name: Inspect runner capacity
-        shell: bash
+    steps:
+      - name: Inspect cloud resources
         run: |
           echo "=== CPU ==="
           nproc
-          echo "=== MEMORY ==="
+          lscpu
+          echo "=== RAM ==="
           free -h
-          echo "=== DISK ==="
+          echo "=== STORAGE ==="
           df -h /
-          echo "=== DOCKER ==="
-          docker --version
-          docker info --format 'Docker server: {{.ServerVersion}}'
-          echo "DOCKER_DAEMON=AVAILABLE"
+          echo "=== PYTHON ==="
+          python3 --version
+          echo "=== GPU ==="
+          if command -v nvidia-smi >/dev/null 2>&1; then
+            nvidia-smi
+          else
+            echo "No NVIDIA GPU detected"
+          fi
