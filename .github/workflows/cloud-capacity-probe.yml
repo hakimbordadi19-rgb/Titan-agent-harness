@@ -29,3 +29,5 @@ jobs:
             exit 1
           fi
           echo "=== PROBE COMPLETE ==="
+          environment:
+      name: Hf token
