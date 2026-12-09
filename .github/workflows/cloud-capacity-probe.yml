@@ -7,8 +7,11 @@ permissions:
   contents: read
 
 jobs:
-  probe:
+    probe:
+    environment:
+      name: Hf token
     runs-on: ubuntu-latest
+    
     timeout-minutes: 5
     steps:
       - name: Inspect runner capacity
@@ -29,5 +32,4 @@ jobs:
             exit 1
           fi
           echo "=== PROBE COMPLETE ==="
-          environment:
-      name: Hf token
+          
