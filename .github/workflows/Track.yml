@@ -1,0 +1,48 @@
+
+name: Cloud Capacity Probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Inspect cloud capacity
+        shell: bash
+        run: |
+          echo "=== CPU ==="
+          nproc
+          lscpu
+
+          echo "=== MEMORY ==="
+          free -h
+
+          echo "=== DISK ==="
+          df -h /
+
+          echo "=== PYTHON ==="
+          python3 --version
+
+          echo "=== DOCKER ==="
+          docker --version
+          if docker info --format 'Docker server: {{.ServerVersion}}'; then
+            echo "DOCKER_DAEMON=AVAILABLE"
+          else
+            echo "DOCKER_DAEMON=UNAVAILABLE"
+          fi
+
+          echo "=== NVIDIA GPU ==="
+          if command -v nvidia-smi >/dev/null 2>&1; then
+            nvidia-smi
+            echo "GPU_STATUS=AVAILABLE"
+          else
+            echo "GPU_STATUS=NOT_AVAILABLE"
+          fi
+
+          echo "=== PROBE COMPLETE ==="

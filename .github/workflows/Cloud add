@@ -1,0 +1,31 @@
+name: Cloud Capacity Probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect runner capacity
+        shell: bash
+        run: |
+          echo "=== CPU ==="
+          nproc
+          echo "=== MEMORY ==="
+          free -h
+          echo "=== DISK ==="
+          df -h /
+          echo "=== DOCKER ==="
+          docker --version
+          if docker info --format 'Docker server: {{.ServerVersion}}'; then
+            echo "DOCKER_DAEMON=AVAILABLE"
+          else
+            echo "DOCKER_DAEMON=UNAVAILABLE"
+            exit 1
+          fi
+          echo "=== PROBE COMPLETE ==="
