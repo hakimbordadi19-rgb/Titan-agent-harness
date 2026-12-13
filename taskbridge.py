@@ -47,6 +47,23 @@ import signal
 import sys
 import time
 from typing import Any
+
+from agent.engineering_verifier import (
+    check_calculation,
+    convert_units,
+    compare_values,
+    rectangle_area,
+    triangle_area,
+    circle_area,
+    box_volume,
+    cylinder_volume,
+    calculate_force,
+    calculate_pressure,
+    calculate_density,
+    calculate_stress,
+    kinetic_energy,
+    potential_energy,
+)
 import urllib.parse
 
 from websockets.asyncio.server import serve as _ws_serve
@@ -808,7 +825,7 @@ class Relay:
     route = path[len(prefix) :]
     if route.startswith("mcp/"):
       return await self._mcp(method, route[4:], query, headers, body)
-    if method != "POST" or route not in ("exec", "read_file", "write_file"):
+    if method != "POST" or route not in ("exec", "read_file", "write_file", "engineering_verify"):
       return 404, {}, b""
     try:
       fields = json.loads(body or b"{}")
@@ -824,7 +841,43 @@ class Relay:
     # they refuse gets a result with ok false here and never reaches the
     # evaluator as a malformed frame.
     try:
-      if route == "exec":
+      if route == "engineering_verify":
+        operation = fields.get("operation")
+        try:
+          if operation in ("add", "subtract", "multiply", "divide"):
+            value = check_calculation(operation, fields.get("a"), fields.get("b"))
+          elif operation == "convert":
+            value = convert_units(fields.get("value"), fields.get("from_unit"), fields.get("to_unit"))
+          elif operation == "compare":
+            value = compare_values(fields.get("actual"), fields.get("expected"), fields.get("tolerance", 1e-6))
+          elif operation == "rectangle_area":
+            value = rectangle_area(fields.get("length"), fields.get("width"))
+          elif operation == "triangle_area":
+            value = triangle_area(fields.get("base"), fields.get("height"))
+          elif operation == "circle_area":
+            value = circle_area(fields.get("radius"))
+          elif operation == "box_volume":
+            value = box_volume(fields.get("length"), fields.get("width"), fields.get("height"))
+          elif operation == "cylinder_volume":
+            value = cylinder_volume(fields.get("radius"), fields.get("height"))
+          elif operation == "calculate_force":
+            value = calculate_force(fields.get("mass"), fields.get("acceleration"))
+          elif operation == "calculate_pressure":
+            value = calculate_pressure(fields.get("force"), fields.get("area"))
+          elif operation == "calculate_density":
+            value = calculate_density(fields.get("mass"), fields.get("volume"))
+          elif operation == "calculate_stress":
+            value = calculate_stress(fields.get("force"), fields.get("area"))
+          elif operation == "kinetic_energy":
+            value = kinetic_energy(fields.get("mass"), fields.get("velocity"))
+          elif operation == "potential_energy":
+            value = potential_energy(fields.get("mass"), fields.get("height"), fields.get("gravity", 9.80665))
+          else:
+            raise ValueError("Unsupported engineering operation")
+        except (ValueError, ZeroDivisionError, TypeError) as exc:
+          raise TaskError(str(exc)) from None
+        result = {"ok": True, "result": value}
+      elif route == "exec":
         result = await self.session.exec(
             fields.get("command"), fields.get("timeout_sec", 120)
         )

@@ -24,6 +24,7 @@ import {
   createReadToolDefinition,
   createWriteToolDefinition,
 } from '@earendil-works/pi-coding-agent';
+import { Type } from "typebox";
 import {readFile} from 'node:fs/promises';
 import http from 'node:http';
 import {tmpdir} from 'node:os';
@@ -43,12 +44,13 @@ const IMAGES: Record<string, string> = {
 interface RelayResponse {
 	ok?: boolean;
 	error?: string;
+        result?: number | boolean;
 	truncated?: boolean;
 	size?: number;
 	content_b64?: string;
 	output?: string;
 	timed_out?: boolean;
-	exit_code: number;
+	exit_code?: number;
 }
 
 function relay(route: string, body: object): Promise<RelayResponse> {
@@ -190,6 +192,69 @@ export default function registerTaskTools(pi: ExtensionAPI) {
 			},
 		}),
 	);
+
+    pi.registerTool({
+        name: "engineering_verify",
+        label: "Engineering Calculator",
+        description: "Perform verified engineering arithmetic, unit conversion, comparison, geometry, mechanics, pressure, density, stress, and energy calculations. Use this tool for numerical engineering calculations instead of mental arithmetic.",
+        parameters: Type.Object({
+            operation: Type.Union([
+                Type.Literal("add"),
+                Type.Literal("subtract"),
+                Type.Literal("multiply"),
+                Type.Literal("divide"),
+                Type.Literal("convert"),
+                Type.Literal("compare"),
+                Type.Literal("rectangle_area"),
+                Type.Literal("triangle_area"),
+                Type.Literal("circle_area"),
+                Type.Literal("box_volume"),
+                Type.Literal("cylinder_volume"),
+                Type.Literal("calculate_force"),
+                Type.Literal("calculate_pressure"),
+                Type.Literal("calculate_density"),
+                Type.Literal("calculate_stress"),
+                Type.Literal("kinetic_energy"),
+                Type.Literal("potential_energy"),
+            ]),
+            a: Type.Optional(Type.Number()),
+            b: Type.Optional(Type.Number()),
+            value: Type.Optional(Type.Number()),
+            from_unit: Type.Optional(Type.String()),
+            to_unit: Type.Optional(Type.String()),
+            actual: Type.Optional(Type.Number()),
+            expected: Type.Optional(Type.Number()),
+            tolerance: Type.Optional(Type.Number()),
+            length: Type.Optional(Type.Number()),
+            width: Type.Optional(Type.Number()),
+            base: Type.Optional(Type.Number()),
+            height: Type.Optional(Type.Number()),
+            radius: Type.Optional(Type.Number()),
+            mass: Type.Optional(Type.Number()),
+            acceleration: Type.Optional(Type.Number()),
+            force: Type.Optional(Type.Number()),
+            area: Type.Optional(Type.Number()),
+            volume: Type.Optional(Type.Number()),
+            velocity: Type.Optional(Type.Number()),
+            gravity: Type.Optional(Type.Number()),
+        }),
+        execute: async (_id, params) => {
+            const response = await relay("engineering_verify", params);
+            if (response.ok !== true) {
+                throw new Error(response.error ?? "Engineering verification failed: invalid relay response");
+            }
+            if (typeof response.result !== "number" && typeof response.result !== "boolean") {
+                throw new Error(response.error ?? "Engineering verification failed: missing or invalid result");
+            }
+            return {
+                content: [{
+                    type: "text",
+                    text: String(response.result),
+                }],
+                details: response.result,
+            };
+        },
+    });
 
 	pi.on("before_agent_start", (event) => {
 		event.systemPromptOptions.cwd = WORKDIR;

@@ -42,6 +42,7 @@ import tempfile
 from typing import Any
 
 import taskbridge
+from agent.engineering_protocol import build_engineering_prompt
 
 HERE = pathlib.Path(__file__).resolve().parent
 # npm ci, from package-lock.json
@@ -282,7 +283,9 @@ async def solve(session: taskbridge.Session) -> str:
           "--thinking",
           THINKING,
           "--append-system-prompt",
-          NOTE.format(workdir=session.workdir),
+          NOTE.format(workdir=session.workdir)
+          + "\n\n"
+          + build_engineering_prompt(),
       ]
       run = Run(session, model)
       done = await taskbridge.run_process(
