@@ -239,13 +239,19 @@ export default function registerTaskTools(pi: ExtensionAPI) {
             gravity: Type.Optional(Type.Number()),
         }),
         execute: async (_id, params) => {
-            const result = await relay("engineering_verify", params);
+            const response = await relay("engineering_verify", params);
+            if (response.ok !== true) {
+                throw new Error(response.error ?? "Engineering verification failed: invalid relay response");
+            }
+            if (typeof response.result !== "number" && typeof response.result !== "boolean") {
+                throw new Error(response.error ?? "Engineering verification failed: missing or invalid result");
+            }
             return {
                 content: [{
                     type: "text",
-                    text: String(result.result),
+                    text: String(response.result),
                 }],
-                details: result.result,
+                details: response.result,
             };
         },
     });
